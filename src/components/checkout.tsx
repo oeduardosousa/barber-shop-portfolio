@@ -39,6 +39,8 @@ export function Checkout({ item }: { item: Item | null }) {
   const [phase, setPhase] = useState<Phase>("form");
   const [quote, setQuote] = useState<Quote | null>(null);
   const [errors, setErrors] = useState<string[]>([]);
+  const [quotedKey, setQuotedKey] = useState("");
+  const [promoErrors, setPromoErrors] = useState<string[]>([]);
   const [reason, setReason] = useState("");
   const [done, setDone] = useState<Done | null>(null);
 
@@ -56,7 +58,12 @@ export function Checkout({ item }: { item: Item | null }) {
       .then((r: { ok: boolean; quote?: Quote; errors?: ErrorCode[] }) => {
         if (r.ok && r.quote) {
           setQuote(r.quote);
+          setQuotedKey(bodyKey);
           setErrors([]);
+        } else if (r.errors?.every((c) => c === "invalid_promo" || c === "promo_not_allowed")) {
+          // A bad code must not block the order: report it and price without it.
+          setPromoErrors(r.errors);
+          setPromo("");
         } else {
           setQuote(null);
           setErrors(r.errors ?? ["invalid_body"]);
@@ -178,6 +185,13 @@ export function Checkout({ item }: { item: Item | null }) {
   }
 
   const paying = phase === "paying";
+  // Never offer to pay an amount that belongs to an older version of the order.
+  const current = quote !== null && quotedKey === bodyKey;
+  const messages = [...errors, ...promoErrors];
+  const applyPromo = () => {
+    setPromoErrors([]);
+    setPromo(promoInput.trim());
+  };
   const cardReady = method !== "card" || (card.number.length >= 19 && card.exp.length === 5 && card.cvc.length >= 3);
 
   return (
@@ -205,13 +219,12 @@ export function Checkout({ item }: { item: Item | null }) {
         <form className="grid gap-6" noValidate onSubmit={pay}>
           <fieldset className="grid gap-3">
             <legend className="label mb-1 text-cream-muted">{t("method")}</legend>
-            <div role="radiogroup" aria-label={t("method")} className="flex gap-2">
+            <div role="group" aria-label={t("method")} className="flex gap-2">
               {(["card", "pix"] as const).map((m) => (
                 <button
                   key={m}
                   type="button"
-                  role="radio"
-                  aria-checked={method === m}
+                  aria-pressed={method === m}
                   disabled={m === "pix" && isPlan}
                   className="book-chip min-w-28"
                   onClick={() => setMethod(m)}
@@ -291,15 +304,18 @@ export function Checkout({ item }: { item: Item | null }) {
                   className="book-input min-w-0 flex-1"
                   autoComplete="off"
                   value={promoInput}
-                  onChange={(e) => setPromoInput(e.target.value)}
+                  onChange={(e) => {
+                    setPromoInput(e.target.value);
+                    setPromoErrors([]);
+                  }}
                   onKeyDown={(e) => {
                     if (e.key === "Enter") {
                       e.preventDefault();
-                      setPromo(promoInput.trim());
+                      applyPromo();
                     }
                   }}
                 />
-                <button type="button" className="btn btn-secondary" onClick={() => setPromo(promoInput.trim())}>
+                <button type="button" className="btn btn-secondary" onClick={applyPromo}>
                   {t("apply")}
                 </button>
               </div>
@@ -307,17 +323,17 @@ export function Checkout({ item }: { item: Item | null }) {
             </div>
           )}
 
-          {errors.length > 0 && (
+          {messages.length > 0 && (
             <ul role="alert" className="grid gap-1 text-gold">
-              {errors.map((c) => (
+              {messages.map((c) => (
                 <li key={c}>{t(`errors.${c}` as "errors.invalid_body")}</li>
               ))}
             </ul>
           )}
 
           <div className="flex flex-wrap gap-3">
-            <button type="submit" className="btn btn-primary" disabled={!quote || paying || !cardReady}>
-              {paying ? t("paying") : quote ? t(isPlan ? "subscribe" : "pay", { amount: money(quote.totalCents) }) : t("quoting")}
+            <button type="submit" className="btn btn-primary" disabled={!current || paying || !cardReady}>
+              {paying ? t("paying") : current ? t(isPlan ? "subscribe" : "pay", { amount: money(quote.totalCents) }) : t("quoting")}
             </button>
             <button type="button" className="btn btn-secondary" disabled={paying} onClick={() => setPhase("cancelled")}>
               {t("cancel")}

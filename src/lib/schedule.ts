@@ -35,14 +35,11 @@ export function openDays(count: number) {
   return out;
 }
 
-/** Minutes covered by real (user-made) bookings for one barber on one day. */
-function busyByReal(day: string, barber: number, bookings: Booking[], durations: number[]) {
-  const busy = new Set<number>();
-  for (const b of bookings) {
-    if (b.day !== day || b.barber !== barber) continue;
-    for (let m = toMin(b.time); m < toMin(b.time) + durations[b.service]; m += 30) busy.add(m);
-  }
-  return busy;
+/** Half-hour marks covered by an appointment that starts at `time` and lasts `minutes`. */
+export function covered(time: string, minutes: number) {
+  const out: number[] = [];
+  for (let m = toMin(time); m < toMin(time) + minutes; m += 30) out.push(m);
+  return out;
 }
 
 export function slotsFor(day: Date, barber: number, minutes: number, bookings: Booking[], durations: number[]) {
@@ -50,12 +47,12 @@ export function slotsFor(day: Date, barber: number, minutes: number, bookings: B
   const close = closeHour(day) * 60;
   const now = new Date();
   const nowMin = dayKey(now) === key ? now.getHours() * 60 + now.getMinutes() : -1;
-  const real = busyByReal(key, barber, bookings, durations);
+  // Same list the barber sees, so a slot is free only if the whole service fits.
+  const busy = new Set(dayAppointments(day, barber, bookings, durations).flatMap((a) => covered(a.time, durations[a.service])));
   const out: { label: string; free: boolean }[] = [];
   for (let m = 9 * 60; m + minutes <= close; m += 30) {
-    let free = m > nowMin && !taken(key, barber, toLabel(m));
-    for (let x = m; x < m + minutes; x += 30) if (real.has(x)) free = false;
-    out.push({ label: toLabel(m), free });
+    const label = toLabel(m);
+    out.push({ label, free: m > nowMin && !covered(label, minutes).some((x) => busy.has(x)) });
   }
   return out;
 }
@@ -70,19 +67,24 @@ const CLIENTS = ["Lucas M.", "Pedro A.", "Marcos V.", "Diego R.", "Felipe S.", "
 
 export type Appt = { time: string; client: string; service: number; real: boolean; id?: string };
 
-/** The barber's day: simulated walk-ins plus anything booked through the client side. */
-export function dayAppointments(day: Date, barber: number, bookings: Booking[], serviceCount: number): Appt[] {
+/** The barber's day: anything booked through the client side, plus simulated walk-ins that never overlap. */
+export function dayAppointments(day: Date, barber: number, bookings: Booking[], durations: number[]): Appt[] {
   const key = dayKey(day);
   const close = closeHour(day) * 60;
-  const out: Appt[] = [];
   const real = bookings.filter((b) => b.day === key && b.barber === barber);
-  for (const b of real) out.push({ time: b.time, client: b.name, service: b.service, real: true, id: b.id });
+  const out: Appt[] = real.map((b) => ({ time: b.time, client: b.name, service: b.service, real: true, id: b.id }));
+  const booked = new Set(real.flatMap((b) => covered(b.time, durations[b.service])));
+  // Walk-ins are laid out ignoring real bookings first, so booking one never moves the others.
+  let nextFree = 9 * 60;
   for (let m = 9 * 60; m < close; m += 30) {
     const label = toLabel(m);
-    if (!taken(key, barber, label)) continue;
-    if (out.some((a) => Math.abs(toMin(a.time) - m) < 30)) continue;
+    if (m < nextFree || !taken(key, barber, label)) continue;
     const h = hash(`${key}|${barber}|${label}|who`);
-    out.push({ time: label, client: CLIENTS[h % CLIENTS.length], service: (h >>> 8) % serviceCount, real: false });
+    const service = (h >>> 8) % durations.length;
+    if (m + durations[service] > close) continue;
+    nextFree = m + durations[service];
+    if (covered(label, durations[service]).some((x) => booked.has(x))) continue;
+    out.push({ time: label, client: CLIENTS[h % CLIENTS.length], service, real: false });
   }
   return out.sort((a, b) => a.time.localeCompare(b.time));
 }

@@ -362,7 +362,7 @@ h1, h2, h3, .font-display {
   transition: transform 120ms var(--ease-out), background-color 150ms ease, color 150ms ease;
 }
 .book-chip:active:not(:disabled) { transform: scale(0.97); }
-.book-chip[aria-checked="true"] { background: var(--color-gold); color: var(--color-coal); border-color: var(--color-gold); }
+.book-chip[aria-pressed="true"] { background: var(--color-gold); color: var(--color-coal); border-color: var(--color-gold); }
 .book-chip:disabled { opacity: 0.4; text-decoration: line-through; cursor: not-allowed; }
 .book-input {
   min-height: 48px;

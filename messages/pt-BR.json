@@ -234,6 +234,8 @@
     "pickDay": "Dia",
     "pickDayHint": "Escolha um dia para ver os horários livres.",
     "pickTime": "Horário",
+    "slotTaken": "Esse horário acabou de ser ocupado. Escolha outro.",
+
     "takenNote": "Horários riscados já estão ocupados (dados de exemplo).",
     "next": "Continuar",
     "sumService": "Serviço",
