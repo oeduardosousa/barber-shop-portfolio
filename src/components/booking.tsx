@@ -203,14 +203,14 @@ function AccountForm({ onDone }: { onDone: () => void }) {
   const nameOk = name.trim().length > 1;
   const passOk = password.length >= 4;
 
-  function submit(e: React.FormEvent) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     setTouched(true);
     if (!nameOk || !passOk) return;
     if (mode === "create") {
-      store.createAccount(name.trim(), password);
+      await store.createAccount(name.trim(), password);
       onDone();
-    } else if (store.signIn(name, password)) onDone();
+    } else if (await store.signIn(name, password)) onDone();
     else setWrong(true);
   }
 
@@ -310,6 +310,7 @@ function BookingFlow({ preset, onClose, onMine }: { preset: Preset; onClose: () 
   const [day, setDay] = useState<Date | null>(null);
   const [time, setTime] = useState<string | null>(null);
   const [code, setCode] = useState("");
+  const [lost, setLost] = useState(false);
   const [step, setStep] = useState<Step>(preset.service === undefined ? 0 : preset.barber === undefined ? 1 : 2);
   const days = useMemo(() => openDays(8), []);
   const durations = useMemo(() => services.map((s) => s.minutes), [services]);
@@ -320,6 +321,13 @@ function BookingFlow({ preset, onClose, onMine }: { preset: Preset; onClose: () 
 
   function confirm() {
     if (!user || service === null || barber === null || !day || !time) return;
+    // The slot may have been booked (another tab) since it was picked.
+    if (!slotsFor(day, barber, services[service].minutes, bookings, durations).some((s) => s.label === time && s.free)) {
+      setTime(null);
+      setLost(true);
+      setStep(2);
+      return;
+    }
     setCode(store.addBooking({ service, barber, day: dayKey(day), time, name: user.name }).code);
     setStep(4);
   }
@@ -408,15 +416,14 @@ function BookingFlow({ preset, onClose, onMine }: { preset: Preset; onClose: () 
 
       {step === 2 && svc && barber !== null && (
         <div className="grid gap-6">
-          <div role="radiogroup" aria-label={t("pickDay")} className="flex gap-2 overflow-x-auto pb-2">
+          <div role="group" aria-label={t("pickDay")} className="flex gap-2 overflow-x-auto pb-2">
             {days.map((d) => {
               const on = day && dayKey(day) === dayKey(d);
               return (
                 <button
                   key={dayKey(d)}
                   type="button"
-                  role="radio"
-                  aria-checked={!!on}
+                  aria-pressed={!!on}
                   className="book-chip min-w-[68px] flex-col"
                   onClick={() => {
                     setDay(d);
@@ -430,16 +437,20 @@ function BookingFlow({ preset, onClose, onMine }: { preset: Preset; onClose: () 
               );
             })}
           </div>
+          {lost && !time && (
+            <p role="alert" className="text-gold">
+              {t("slotTaken")}
+            </p>
+          )}
           {day ? (
             <div>
               <p className="label mb-3 text-cream-muted">{t("pickTime")}</p>
-              <div role="radiogroup" aria-label={t("pickTime")} className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+              <div role="group" aria-label={t("pickTime")} className="grid grid-cols-3 gap-2 sm:grid-cols-4">
                 {slotsFor(day, barber, svc.minutes, bookings, durations).map((s) => (
                   <button
                     key={s.label}
                     type="button"
-                    role="radio"
-                    aria-checked={time === s.label}
+                    aria-pressed={time === s.label}
                     disabled={!s.free}
                     className="book-chip"
                     onClick={() => setTime(s.label)}

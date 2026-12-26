@@ -234,6 +234,8 @@
     "pickDay": "Day",
     "pickDayHint": "Choose a day to see open times.",
     "pickTime": "Time",
+    "slotTaken": "That time was just taken. Please pick another one.",
+
     "takenNote": "Struck-through times are already taken (sample data).",
     "next": "Continue",
     "sumService": "Service",

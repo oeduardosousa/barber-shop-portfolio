@@ -1,9 +1,9 @@
 "use client";
 
 import { useFormatter, useLocale, useTranslations } from "next-intl";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { SHOP_NAME } from "@/lib/brand";
-import { closeHour, dayAppointments, dayKey, openDays, simPlan, type Appt } from "@/lib/schedule";
+import { closeHour, covered, dayAppointments, dayKey, openDays, simPlan, type Appt } from "@/lib/schedule";
 import { useDemoData } from "@/lib/store";
 import { LangSwitch, UtilityBar } from "./Header";
 import { setRole, SwitchViewButton, ViewEnter, ViewSwitch } from "./role-gate";
@@ -11,6 +11,8 @@ import { setRole, SwitchViewButton, ViewEnter, ViewSwitch } from "./role-gate";
 type Service = { name: string; minutes: number; price: number };
 type Member = { name: string; specialty: string };
 type Tab = "agenda" | "revenue";
+
+const noSubscribe = () => () => {};
 
 export function BarberApp() {
   const t = useTranslations("barber");
@@ -22,6 +24,9 @@ export function BarberApp() {
   const locale = useLocale();
   const plans = useTranslations("plans").raw("items") as { name: string }[];
   const { account, bookings, plan } = useDemoData();
+  // The page is prerendered at build time, so anything that depends on today's date renders only in the browser.
+  const ready = useSyncExternalStore(noSubscribe, () => true, () => false);
+  const durations = services.map((s) => s.minutes);
   const [tab, setTab] = useState<Tab>("agenda");
   const [barber, setBarber] = useState(0);
   const days = useMemo(() => openDays(8), []);
@@ -33,7 +38,7 @@ export function BarberApp() {
   const money = (n: number) => f.number(n, { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
   const fmt = (d: Date, o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat(locale, o).format(d);
   const earned = (list: Appt[]) => list.reduce((sum, a) => sum + services[a.service].price, 0);
-  const dayOf = (d: Date, b: number) => dayAppointments(d, b, bookings, services.length);
+  const dayOf = (d: Date, b: number) => dayAppointments(d, b, bookings, durations);
 
   // Plan of the client on an appointment: the demo account's own plan, or a stable simulated one for walk-ins.
   const planOf = (a: Appt) => (a.real ? (a.client === account?.name ? plan : null) : simPlan(a.client, plans.length));
@@ -53,11 +58,12 @@ export function BarberApp() {
   const maxBarber = Math.max(1, ...perBarber.map((x) => x.revenue));
   const maxDay = Math.max(1, ...perDay);
 
-  // Every half hour of the day, with the appointment (if any) that starts there.
+  // One row per free half hour or appointment; half hours inside a longer appointment are skipped.
+  const busy = new Set(appts.flatMap((a) => covered(a.time, durations[a.service]).slice(1)));
   const rows: { time: string; appt?: Appt }[] = [];
   for (let m = 9 * 60; m < closeHour(day) * 60; m += 30) {
     const time = `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-    rows.push({ time, appt: appts.find((a) => a.time === time) });
+    if (!busy.has(m)) rows.push({ time, appt: appts.find((a) => a.time === time) });
   }
 
   return (
@@ -95,10 +101,14 @@ export function BarberApp() {
           </div>
         </div>
 
+        {!ready ? (
+          <div className="min-h-[60vh]" />
+        ) : (
+          <>
         {tab === "agenda" && (
-          <div role="radiogroup" aria-label={t("barberLabel")} className="mt-6 flex flex-wrap gap-2">
+          <div role="group" aria-label={t("barberLabel")} className="mt-6 flex flex-wrap gap-2">
             {team.map((m, i) => (
-              <button key={m.name} type="button" role="radio" aria-checked={barber === i} className="book-chip !px-5" onClick={() => setBarber(i)}>
+              <button key={m.name} type="button" aria-pressed={barber === i} className="book-chip !px-5" onClick={() => setBarber(i)}>
                 {m.name}
               </button>
             ))}
@@ -106,9 +116,9 @@ export function BarberApp() {
         )}
 
         {tab === "agenda" && (
-          <div role="radiogroup" aria-label={t("dayLabel")} className="mt-4 flex gap-2 overflow-x-auto pb-2">
+          <div role="group" aria-label={t("dayLabel")} className="mt-4 flex gap-2 overflow-x-auto pb-2">
             {days.map((d, i) => (
-              <button key={dayKey(d)} type="button" role="radio" aria-checked={dayIdx === i} className="book-chip min-w-[68px] flex-col" onClick={() => setDayIdx(i)}>
+              <button key={dayKey(d)} type="button" aria-pressed={dayIdx === i} className="book-chip min-w-[68px] flex-col" onClick={() => setDayIdx(i)}>
                 <span className="label">{fmt(d, { weekday: "short" })}</span>
                 <span className="font-display text-2xl font-black leading-none">{d.getDate()}</span>
                 <span className="text-xs">{fmt(d, { month: "short" })}</span>
@@ -216,6 +226,8 @@ export function BarberApp() {
               ))}
             </ul>
           </div>
+        )}
+          </>
         )}
       </main>
 

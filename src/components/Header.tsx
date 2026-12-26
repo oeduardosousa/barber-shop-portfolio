@@ -97,9 +97,21 @@ export function Header() {
   const wasOpen = useRef(false);
 
   useEffect(() => {
-    const main = document.getElementById("main");
     if (open) {
-      if (main) main.inert = true;
+      // Make everything except the menu inert, so Tab and screen readers stay inside it.
+      const hidden: HTMLElement[] = [];
+      for (let el = document.getElementById("menu"); el && el !== document.body; el = el.parentElement) {
+        for (const sib of el.parentElement?.children ?? []) {
+          if (sib !== el && sib instanceof HTMLElement && !sib.inert) {
+            sib.inert = true;
+            hidden.push(sib);
+          }
+        }
+      }
+      // The menu disappears at the desktop breakpoint; close it so the page is not left inert.
+      const desktop = window.matchMedia("(min-width: 80rem)");
+      const onWide = () => desktop.matches && setOpen(false);
+      desktop.addEventListener("change", onWide);
       document.body.style.overflow = "hidden";
       closeBtn.current?.focus();
       wasOpen.current = true;
@@ -109,7 +121,8 @@ export function Header() {
       document.addEventListener("keydown", onKey);
       return () => {
         document.removeEventListener("keydown", onKey);
-        if (main) main.inert = false;
+        desktop.removeEventListener("change", onWide);
+        for (const el of hidden) el.inert = false;
         document.body.style.overflow = "";
       };
     }
